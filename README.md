@@ -1,84 +1,35 @@
-# 哦鲸鲸（Whale Chat）
+# 哦鲸鲸
 
-一个 Android 原生的第三方 LLM 聊天客户端。填入自己的 API Key 就能用，不依赖任何官方 App。
+一个 Android 上的第三方 LLM 聊天客户端。用自己申请的 API Key，接哪家都行，和任何官方 App 都没有关系。
 
-> 与 DeepSeek 官方无关。内容由你配置的模型服务生成。
+<img src="docs/home.jpg" width="280">
 
-## 功能
+平时我拿它当 DeepSeek 的主力客户端用。流式输出、思考过程折叠、联网搜索这些都有。提问可以改，回答可以重新生成，几次回答之间能来回切换，旧的那条不会丢。
 
-**对话**
-- 流式输出、深度思考过程折叠展示
-- 思考强度 6 档，自动按服务商映射参数（DeepSeek / Qwen3.8 / OpenRouter / 百炼 / OpenAI）
-- 联网搜索三路可选：DeepSeek 原生服务端工具、AnySearch、Tavily
-- 附件：图片、PDF、DOCX、纯文本（本地解析，不上传原文件）
-- 消息树：编辑提问、重新生成、`‹ 2/3 ›` 切换分支、停止后继续生成
-- 长按选中文字复制，支持跨段落
+<img src="docs/chat.jpg" width="280">
 
-**多服务商**
-- 内置 DeepSeek / 硅基流动 / 火山方舟 / OpenRouter / Ollama
-- 无限自定义服务商，每个独立保存端点、Key、模型列表，可改名
-- 一键从服务商 `/models` 拉取可用模型
-- 备用通道：主通道 429/402/401 或断网时自动接管
+外观上花的时间比功能还多。两套皮肤，一套克制的蓝白，一套大圆角配渐变标题，都做了暗色版。背景是缓慢流动的极光，觉得晃眼可以在设置里关掉。
 
-**外观**
-- 两套皮肤：DeepSeek 鲸鱼风（克制的蓝白）、Gemini 风（大圆角 + 渐变标题）
-- 深浅色：跟随系统 / 始终浅色 / 始终深色，各主题都有独立的暗色配色
-- 背景极光动效：首页一团柔和光晕，进入对话后多色缓慢流动，可在设置里关闭
+服务商不止 DeepSeek。硅基流动、火山方舟、OpenRouter、本地 Ollama 都内置了，也能自己加。每个服务商单独存端点和 Key，来回切不会互相覆盖。地址填好点一下，就能把它支持的模型列表拉下来。
 
-**其他**
-- 余额面板（DeepSeek 官方端点）、token 用量与费用统计（含缓存命中率、峰谷价）
-- 请求预览：能看到最近一次真实发出的请求体，Key 已脱敏
-- 会话历史本地持久化
+花了多少钱也看得见。余额、token 用量、缓存命中率、峰谷价，都在界面里。
 
-## 构建
+<img src="docs/balance.jpg" width="280">
 
-需要 JDK 17+ 和 Android SDK 35。
+## 编译
 
-```bash
-# 1. 指向本机 SDK
-echo "sdk.dir=/path/to/android-sdk" > local.properties
+JDK 17 加 Android SDK 35，`./gradlew assembleRelease`，产物在 `app/build/outputs/apk/release`。
 
-# 2. 构建
-./gradlew assembleRelease
-```
+没有配签名会自动用 debug 签名，装上去一样能跑。要打正式包，就在 `local.properties` 里补上 keystore 的路径和口令。
 
-产物在 `app/build/outputs/apk/release/`。
+下载 Gradle 卡住的话，把 `gradle-wrapper.properties` 里的地址换成腾讯云的镜像。
 
-没有配置签名时自动用 debug 签名，可以直接装上试。要打正式包就在 `local.properties` 里补上：
+## 关于数据
 
-```properties
-WHALE_STORE_FILE=../keystore/your.jks
-WHALE_STORE_PASSWORD=******
-WHALE_KEY_ALIAS=******
-WHALE_KEY_PASSWORD=******
-```
-
-`local.properties` 和 `keystore/` 已在 `.gitignore` 里，不会被提交。
-
-> 国内网络首次跑 `./gradlew` 可能卡在下载 Gradle 上，把
-> `gradle/wrapper/gradle-wrapper.properties` 里的 `distributionUrl` 换成
-> `https://mirrors.cloud.tencent.com/gradle/gradle-8.11.1-bin.zip` 即可。
-
-跑测试：
-
-```bash
-./gradlew testDebugUnitTest
-```
-
-## 数据与隐私
-
-- API Key、设置存在本机 `SharedPreferences`，会话存在应用私有目录，都不上传
-- 只有发送对话、上传附件、调用语音/搜索时，相应内容才会提交给你配置的服务端点
-- 没有统计、没有埋点、没有第三方 SDK
+API Key 和聊天记录都只存在本机。没有统计，没有埋点，没有接任何第三方 SDK。只有发消息和传附件的时候，内容才会发到你配置的那个服务端点。
 
 ## 协议
 
-MIT，保留版权声明与许可声明即可，详见 [LICENSE](LICENSE)。
+MIT。保留版权声明就行。
 
-```
 Copyright (c) 2026 Tricolor
-```
-
-## 致谢
-
-流式解析与消息分支的设计参考了 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)（MIT）。
