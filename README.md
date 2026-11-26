@@ -2,11 +2,11 @@
 
 一个 Android 上的第三方 LLM 聊天客户端。用自己申请的 API Key，接哪家都行，和任何官方 App 都没有关系。
 
-<img src="docs/home.jpg" width="280">
+<img src="https://raw.githubusercontent.com/Tricolor-XH/Ohwhale_ale/main/docs/home.jpg" width="280">
 
 平时我拿它当 DeepSeek 的主力客户端用。流式输出、思考过程折叠、联网搜索这些都有。提问可以改，回答可以重新生成，几次回答之间能来回切换，旧的那条不会丢。
 
-<img src="docs/chat.jpg" width="280">
+<img src="https://raw.githubusercontent.com/Tricolor-XH/Ohwhale_ale/main/docs/chat.jpg" width="280">
 
 外观上花的时间比功能还多。两套皮肤，一套克制的蓝白，一套大圆角配渐变标题，都做了暗色版。背景是缓慢流动的极光，觉得晃眼可以在设置里关掉。
 
@@ -14,7 +14,7 @@
 
 花了多少钱也看得见。余额、token 用量、缓存命中率、峰谷价，都在界面里。
 
-<img src="docs/balance.jpg" width="280">
+<img src="https://raw.githubusercontent.com/Tricolor-XH/Ohwhale_ale/main/docs/balance.jpg" width="280">
 
 ## 编译
 
