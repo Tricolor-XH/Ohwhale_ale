@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 身体 -->
+    <path
+        android:fillColor="#4D6BFE"
+        android:pathData="M20,62 C20,47 33,36 50,36 C63,36 73,41 79,49 C83,54 83,61 78,63 C74,65 68,65 62,65 L29,65 C24,65 20,64 20,62 Z" />
+    <!-- 尾鳍 -->
+    <path
+        android:fillColor="#4D6BFE"
+        android:pathData="M76,50 C83,43 93,40 99,43 C101,44 101,47 99,49 C94,55 87,58 81,57 Z" />
+    <!-- 眼睛 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33,51 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+    <!-- 腹部高光 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.35"
+        android:pathData="M30,58 C38,63 52,64 62,61 C56,66 38,67 30,58 Z" />
+</vector>
