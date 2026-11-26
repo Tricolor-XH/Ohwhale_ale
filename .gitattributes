@@ -1,0 +1,23 @@
+# 统一换行，避免 Windows 上提交后 gradlew 在 Linux/macOS 跑不起来
+* text=auto
+
+# 这两个必须是 LF，否则 /bin/sh^M: bad interpreter
+gradlew text eol=lf
+*.sh text eol=lf
+
+# Windows 批处理必须是 CRLF
+*.bat text eol=crlf
+
+*.kt text eol=lf
+*.kts text eol=lf
+*.md text eol=lf
+*.xml text eol=lf
+*.properties text eol=lf
+
+# 二进制
+*.jar binary
+*.jks binary
+*.png binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
