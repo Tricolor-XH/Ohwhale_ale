@@ -31,7 +31,12 @@ import java.util.concurrent.TimeUnit
  */
 object ChatApi {
 
-    private const val MAX_TOOL_ROUNDS = 4
+    /**
+     * 一次回复里最多几轮工具调用。
+     * 每一轮都可能调多个工具，所以 8 轮足够拆解复杂问题；
+     * 再高只是给模型更多机会绕圈子，也会显著拉长等待。
+     */
+    private const val MAX_TOOL_ROUNDS = 8
 
     /** 最近一次真实发出的请求，供调试查看（Key 已脱敏、base64 已省略） */
     @Volatile
@@ -92,10 +97,11 @@ object ChatApi {
     ): String = withContext(Dispatchers.IO) {
 
         val msgs = mutableListOf<JsonObject>()
-        if (cfg.systemPrompt.isNotBlank()) {
+        val sys = buildSystemPrompt(cfg)
+        if (sys.isNotBlank()) {
             msgs.add(buildJsonObject {
                 put("role", "system")
-                put("content", cfg.systemPrompt)
+                put("content", sys)
             })
         }
         history.forEach { m ->
@@ -123,6 +129,22 @@ object ChatApi {
 
         while (round < MAX_TOOL_ROUNDS) {
             round++
+
+            // 上一轮的工具可能刚改过记忆。每轮重建 system，
+            // 否则模型手里是第一次请求时的旧快照，容易在过时内容上做决定
+            if (cfg.memoryOn && cfg.memoryInject) {
+                val fresh = cfg.memoryRead?.invoke() ?: cfg.memoryText
+                val sys = buildSystemPrompt(cfg.copy(memoryText = fresh))
+                if (sys.isNotBlank()) {
+                    val idx = msgs.indexOfFirst { it["role"].strOrNull() == "system" }
+                    val obj = buildJsonObject {
+                        put("role", "system")
+                        put("content", sys)
+                    }
+                    if (idx >= 0) msgs[idx] = obj else msgs.add(0, obj)
+                }
+            }
+
             val res = streamOnce(cfg, msgs, onDelta, onReasoning, onStatus)
             answer.append(res.text)
             res.usage?.let { totalUsage = totalUsage?.plus(it) ?: it }
@@ -159,6 +181,13 @@ object ChatApi {
             }
         }
 
+        // 轮数用完时模型还想继续调工具，得让用户知道这不是完整回答
+        if (lastFinish == "tool_calls") {
+            val tip = "\n\n（工具调用轮数已达上限，回答可能没说完，可以再发一条「继续」。）"
+            answer.append(tip)
+            onDelta(tip)
+        }
+
         if (allSources.isNotEmpty()) onSources(allSources)
         totalUsage?.let { onUsage(it) }
         onFinish(lastFinish)
@@ -166,6 +195,47 @@ object ChatApi {
     }
 
     // ---------------------------------------------------------------- 构建消息
+
+    /**
+     * system prompt 拼装。
+     * 开了记忆就在末尾附一份当前内容 —— 模型每轮都能直接看到记过什么，
+     * 不用先调一次工具去读，省一轮往返。
+     */
+    private fun buildSystemPrompt(cfg: ChatRequestConfig): String = buildString {
+        if (cfg.systemPrompt.isNotBlank()) append(cfg.systemPrompt)
+
+        // 声明了 memory 工具才允许模型改。
+        // DeepSeek 服务端搜索模式下工具数组不能混装，那种模式等于没有记忆工具，
+        // prompt 的口径必须跟着改，不然模型会去调一个不存在的工具
+        val toolReady = cfg.memoryApply != null && cfg.search?.mode != "server"
+
+        if (cfg.memoryOn && cfg.memoryInject) {
+            if (isNotEmpty()) append("\n\n")
+            // 用正文里不容易出现的分隔符，记忆内容本身顶不掉块的边界
+            append("<<<MEMORY>>>\n")
+            append(cfg.memoryText.ifBlank { "（还没有记录）" })
+            append("\n<<<END MEMORY>>>\n")
+            when {
+                toolReady ->
+                    append("以上是你之前记下的内容，每轮都会带上。用户提到值得长期保留的信息")
+                        .append("（称呼、偏好、正在做的项目、明确要求你记住的事）时，用 memory 工具更新：")
+                        .append("write 覆盖整份（要先把旧内容合并进去），append 追加一条。不要记录一次性的闲聊。")
+                cfg.memoryApply != null ->
+                    append("以上是你之前记下的内容。当前模式下没有记忆工具，本轮只读，不要尝试修改。")
+                else ->
+                    append("以上是你之前记下的内容。工具调用已关闭，本轮只读，不要尝试修改。")
+            }
+        } else if (cfg.memoryOn && toolReady) {
+            if (isNotEmpty()) append("\n\n")
+            // 关掉了自动注入。告诉模型记忆还在，需要时自己去读，
+            // 否则它会在看不到旧内容的情况下 append，越堆越乱
+            append("你有一份长期记忆，但这一轮没有自动带进上下文。")
+            append("需要回忆时用 memory 工具 read 查看；要修改也先 read，再决定 write 还是 append。")
+        } else if (cfg.memoryOn) {
+            if (isNotEmpty()) append("\n\n")
+            append("（长期记忆这一轮没有带进上下文，当前模式下也没有读取它的工具。）")
+        }
+    }
 
     private fun buildMessage(m: Msg): JsonObject {
         val images = m.atts.filter { it.kind == "image" && it.dataUrl.isNotBlank() }
@@ -532,8 +602,51 @@ object ChatApi {
         cfg: ChatRequestConfig,
         onStatus: (String) -> Unit,
         sink: MutableList<Source>,
+    ): String = when (tc.name) {
+        "memory" -> runMemoryTool(tc, cfg, onStatus)
+        "web_search" -> runWebSearchTool(tc, cfg, onStatus, sink)
+        else -> "错误：未知工具 ${tc.name}"
+    }
+
+    private suspend fun runMemoryTool(
+        tc: ToolCallAcc,
+        cfg: ChatRequestConfig,
+        onStatus: (String) -> Unit,
     ): String {
-        if (tc.name != "web_search") return "错误：未知工具 ${tc.name}"
+        val apply = cfg.memoryApply
+        if (!cfg.memoryOn || apply == null) {
+            return "错误：记忆功能没有开启，不要调用这个工具。"
+        }
+
+        val args = runCatching {
+            json.parseToJsonElement(tc.args.toString()).jsonObject
+        }.getOrNull()
+        val action = args?.get("action").strOrNull()?.trim()?.lowercase().orEmpty()
+        val content = args?.get("content").strOrNull().orEmpty()
+
+        if (action !in listOf("read", "write", "append")) {
+            return "错误：action 只能是 read / write / append。"
+        }
+        if (action != "read" && content.isBlank()) {
+            return "错误：write 和 append 需要 content。"
+        }
+
+        onStatus(
+            when (action) {
+                "read" -> "读取记忆"
+                "write" -> "更新记忆"
+                else -> "追加记忆"
+            }
+        )
+        return apply(action, content)
+    }
+
+    private suspend fun runWebSearchTool(
+        tc: ToolCallAcc,
+        cfg: ChatRequestConfig,
+        onStatus: (String) -> Unit,
+        sink: MutableList<Source>,
+    ): String {
         val sc = cfg.search ?: return "错误：未配置搜索"
         val args = runCatching { json.parseToJsonElement(tc.args.toString()).jsonObject }.getOrNull()
         val query = args?.get("query").strOrNull()?.trim().orEmpty()
@@ -613,37 +726,77 @@ object ChatApi {
     // ---------------------------------------------------------------- 工具声明
 
     private fun applyTools(cfg: ChatRequestConfig, b: kotlinx.serialization.json.JsonObjectBuilder) {
-        val sc = cfg.search ?: return
-        when (sc.mode) {
-            "server" -> {
-                b.putJsonArray("tools") {
-                    addJsonObject { put("type", "deepseek_web_search") }
-                }
+        val functions = mutableListOf<JsonObject>()
+        var serverTool: String? = null
+
+        cfg.search?.let { sc ->
+            when (sc.mode) {
+                "server" -> serverTool = "deepseek_web_search"
+                "function" -> functions += webSearchTool()
             }
-            "function" -> {
-                b.putJsonArray("tools") {
-                    addJsonObject {
-                        put("type", "function")
-                        putJsonObject("function") {
-                            put("name", "web_search")
-                            put(
-                                "description",
-                                "搜索互联网以获取实时信息。当问题涉及最新事件、具体数据、版本号、价格、" +
-                                    "人物现状等你无法确定或可能过时的信息时调用。一次只搜一个明确的查询词。"
-                            )
-                            putJsonObject("parameters") {
-                                put("type", "object")
-                                putJsonObject("properties") {
-                                    putJsonObject("query") {
-                                        put("type", "string")
-                                        put("description", "简洁具体的搜索关键词，不超过 64 字")
-                                    }
-                                }
-                                putJsonArray("required") { add("query") }
-                            }
-                        }
+        }
+        // DeepSeek 的服务端内置工具和普通 function 混在一个数组里容易 400，
+        // 那种模式下记忆只读（内容仍然注入 system prompt）
+        if (serverTool == null && cfg.memoryOn && cfg.memoryApply != null) {
+            functions += memoryTool()
+        }
+        if (functions.isEmpty() && serverTool == null) return
+
+        b.putJsonArray("tools") {
+            serverTool?.let { type -> addJsonObject { put("type", type) } }
+            functions.forEach { add(it) }
+        }
+    }
+
+    private fun webSearchTool(): JsonObject = buildJsonObject {
+        put("type", "function")
+        putJsonObject("function") {
+            put("name", "web_search")
+            put(
+                "description",
+                "搜索互联网以获取实时信息。当问题涉及最新事件、具体数据、版本号、价格、" +
+                    "人物现状等你无法确定或可能过时的信息时调用。一次只搜一个明确的查询词；" +
+                    "问题需要从多个角度核对时，可以连续调用多次，不必一次问全。"
+            )
+            putJsonObject("parameters") {
+                put("type", "object")
+                putJsonObject("properties") {
+                    putJsonObject("query") {
+                        put("type", "string")
+                        put("description", "简洁具体的搜索关键词，不超过 64 字")
                     }
                 }
+                putJsonArray("required") { add("query") }
+            }
+        }
+    }
+
+    private fun memoryTool(): JsonObject = buildJsonObject {
+        put("type", "function")
+        putJsonObject("function") {
+            put("name", "memory")
+            put(
+                "description",
+                "读写你的长期记忆。这份记忆每轮对话都会提供给你。" +
+                    "write 覆盖整份记忆（需要自己合并旧内容），append 追加一条，read 查看当前内容。" +
+                    "只在用户提供了值得长期保留的信息时更新，不要记录一次性的闲聊。"
+            )
+            putJsonObject("parameters") {
+                put("type", "object")
+                putJsonObject("properties") {
+                    putJsonObject("action") {
+                        put("type", "string")
+                        putJsonArray("enum") {
+                            add("read"); add("write"); add("append")
+                        }
+                        put("description", "要执行的动作")
+                    }
+                    putJsonObject("content") {
+                        put("type", "string")
+                        put("description", "write / append 时写入的内容；read 时留空")
+                    }
+                }
+                putJsonArray("required") { add("action") }
             }
         }
     }
@@ -729,4 +882,14 @@ data class ChatRequestConfig(
     /** auto / deepseek / openai / openrouter / qwen / off */
     val reasonFormat: String = "auto",
     val search: SearchConfig? = null,
+    /** 是否允许模型读写长期记忆 */
+    val memoryOn: Boolean = false,
+    /** 是否把记忆内容带进每轮对话。关掉后模型可以靠 memory 工具自己读 */
+    val memoryInject: Boolean = true,
+    /** 当前记忆内容，会拼进 system prompt */
+    val memoryText: String = "",
+    /** 执行记忆的读写，交给上层处理（这里拿不到 Context） */
+    val memoryApply: (suspend (action: String, content: String) -> String)? = null,
+    /** 每轮重新取一次记忆内容，避免模型看到的是第一次请求时的旧快照 */
+    val memoryRead: (() -> String)? = null,
 )

@@ -27,8 +27,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -42,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -55,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.xuanhong.whale.BuildConfig
 import com.xuanhong.whale.data.Presets
 import com.xuanhong.whale.data.Settings
+import com.xuanhong.whale.data.MemoryStore
 import com.xuanhong.whale.data.SettingsStore
 import com.xuanhong.whale.data.ThemeStyle
 
@@ -65,8 +70,14 @@ fun SettingsScreen(
     vm: com.xuanhong.whale.vm.ChatViewModel,
     onBack: () -> Unit,
     onClearHistory: () -> Unit,
+    onPersonalize: () -> Unit = {},
 ) {
     val skin = LocalSkin.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var memoryDraft by remember { mutableStateOf("") }
+    var showMemoryEditor by remember { mutableStateOf(false) }
+    var memoryLen by remember { mutableStateOf(MemoryStore.read(ctx).length) }
+    var showClearMemory by remember { mutableStateOf(false) }
     var newModel by remember { mutableStateOf("") }
     var showRequest by remember { mutableStateOf(false) }
 
@@ -102,7 +113,16 @@ fun SettingsScreen(
                 .padding(bottom = 40.dp)
                 .imePadding()
         ) {
-            SectionTitle("外观", skin)
+            SettingGroup(
+                title = "外观",
+                summary = (if (settings.theme == ThemeStyle.GEMINI) "Gemini 风" else "DeepSeek 风") +
+                    " · " + when (settings.darkMode) {
+                    "dark" -> "深色"
+                    "light" -> "浅色"
+                    else -> "跟随系统"
+                },
+                skin = skin,
+            ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ThemeCard(
                     name = "DeepSeek 风",
@@ -151,29 +171,30 @@ fun SettingsScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 6.dp),
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(skin.chipBg)
+                    .clickable { onPersonalize() }
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("背景极光动效", color = skin.text, fontSize = 14.sp)
+                    Text("个性化", color = skin.text, fontSize = 14.sp)
                     Text(
-                        "首页一团柔和光晕，对话中彩色流动；关掉更省电",
+                        "换成自己的图、动图或视频，还有消息字体",
                         color = skin.faint, fontSize = 11.sp,
                     )
                 }
-                Switch(
-                    checked = settings.backgroundFx,
-                    onCheckedChange = { v -> store.update { it.copy(backgroundFx = v) } },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = skin.accent,
-                        uncheckedThumbColor = Color.White,
-                        uncheckedTrackColor = if (skin.dark) Color(0xFF3A3D45) else Color(0xFFD8DADF),
-                        uncheckedBorderColor = Color.Transparent,
-                    )
-                )
+                Text("›", color = skin.faint, fontSize = 16.sp)
             }
 
+            }
+
+            SettingGroup(
+                title = "模型与服务",
+                summary = settings.model,
+                skin = skin,
+            ) {
             SectionTitle("服务商", skin)
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
@@ -389,6 +410,13 @@ fun SettingsScreen(
                 )
             }
 
+            }
+
+            SettingGroup(
+                title = "对话",
+                summary = "温度 ${String.format("%.1f", settings.temperature)}",
+                skin = skin,
+            ) {
             SectionTitle("生成", skin)
             Row(
                 Modifier
@@ -564,7 +592,124 @@ fun SettingsScreen(
                 )
             }
 
-            SectionTitle("联网搜索", skin)
+            }
+
+            SettingGroup(
+                title = "记忆",
+                summary = when {
+                    !settings.memoryOn -> "未开启"
+                    memoryLen == 0 -> "已开启 · 还没记东西"
+                    else -> "已开启 · $memoryLen 字"
+                },
+                skin = skin,
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("长期记忆", color = skin.text, fontSize = 14.sp)
+                        Text(
+                            "模型可以读写一个本地文本文件，内容每轮自动带进对话。" +
+                                "它只在你给出值得长期保留的信息时才会写，闲聊不会记。",
+                            color = skin.faint, fontSize = 11.sp, lineHeight = 16.sp,
+                        )
+                    }
+                    Switch(
+                        checked = settings.memoryOn,
+                        onCheckedChange = { v ->
+                            store.update { it.copy(memoryOn = v) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = skin.accent,
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = if (skin.dark) Color(0xFF3A3D45) else Color(0xFFD8DADF),
+                            uncheckedBorderColor = Color.Transparent,
+                        ),
+                    )
+                }
+
+                if (settings.memoryOn) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("每轮带进对话", color = skin.text, fontSize = 13.5.sp)
+                            Text(
+                                "关掉后记忆不再塞进提示词，话题切换时想少点干扰就关它。" +
+                                    "文件还在，工具可用时模型能自己读。",
+                                color = skin.faint, fontSize = 11.sp, lineHeight = 16.sp,
+                            )
+                        }
+                        Switch(
+                            checked = settings.memoryInject,
+                            onCheckedChange = { v ->
+                                store.update { it.copy(memoryInject = v) }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = skin.accent,
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = if (skin.dark) Color(0xFF3A3D45) else Color(0xFFD8DADF),
+                                uncheckedBorderColor = Color.Transparent,
+                            ),
+                        )
+                    }
+                }
+
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(skin.chipBg)
+                        .clickable {
+                            memoryDraft = MemoryStore.read(ctx)
+                            showMemoryEditor = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "查看和编辑记忆",
+                        color = skin.accent, fontSize = 13.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("›", color = skin.faint, fontSize = 16.sp)
+                }
+
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(skin.dangerSoft)
+                        .clickable { showClearMemory = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Text("清空记忆", color = skin.danger, fontSize = 13.sp)
+                }
+            }
+
+            SettingGroup(
+                title = "联网搜索",
+                summary = if (!settings.searchOn || settings.searchEngine == "off") {
+                    "未开启"
+                } else {
+                    "已开启 · " + when (settings.searchEngine) {
+                        "tavily" -> "Tavily"
+                        "anysearch" -> "AnySearch"
+                        else -> "DeepSeek"
+                    }
+                },
+                skin = skin,
+            ) {
             Text(
                 "开启后模型自己判断要不要联网，不需要你每次手动点。" +
                     "DeepSeek flash 走官方服务端联网工具；其它模型走本地工具调用，检索后端由下面选择。",
@@ -691,6 +836,13 @@ fun SettingsScreen(
                 }
             }
 
+            }
+
+            SettingGroup(
+                title = "高级",
+                summary = "",
+                skin = skin,
+            ) {
             SectionTitle("备用通道", skin)
             Text(
                 "主通道返回 429/402（额度用尽、限流）时自动改用这里的配置重试，动的是你自己的 API，不会中断对话。",
@@ -802,7 +954,13 @@ fun SettingsScreen(
                 Text("›", color = skin.faint, fontSize = 16.sp)
             }
 
-            SectionTitle("数据", skin)
+            }
+
+            SettingGroup(
+                title = "数据",
+                summary = "",
+                skin = skin,
+            ) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -812,6 +970,8 @@ fun SettingsScreen(
                     .padding(horizontal = 14.dp, vertical = 13.dp),
             ) {
                 Text("清空全部会话", color = skin.danger, fontSize = 13.5.sp)
+            }
+
             }
 
             Spacer(Modifier.height(30.dp))
@@ -834,6 +994,99 @@ fun SettingsScreen(
 
     if (showRequest) {
         RequestSheet(skin) { showRequest = false }
+    }
+
+    if (showClearMemory) {
+        AlertDialog(
+            onDismissRequest = { showClearMemory = false },
+            containerColor = skin.sheetBg,
+            title = { Text("清空记忆？", color = skin.text, fontSize = 15.sp) },
+            text = {
+                Text(
+                    "删掉之后模型就不记得之前的事了，无法恢复。",
+                    color = skin.sub, fontSize = 13.sp, lineHeight = 19.sp,
+                )
+            },
+            confirmButton = {
+                Text(
+                    "清空",
+                    color = skin.danger,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            MemoryStore.clear(ctx)
+                            memoryLen = 0
+                            showClearMemory = false
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            },
+            dismissButton = {
+                Text(
+                    "取消",
+                    color = skin.sub,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showClearMemory = false }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            },
+        )
+    }
+
+    if (showMemoryEditor) {
+        AlertDialog(
+            onDismissRequest = { showMemoryEditor = false },
+            containerColor = skin.sheetBg,
+            title = {
+                Text("长期记忆", color = skin.text, fontSize = 15.sp)
+            },
+            text = {
+                OutlinedTextField(
+                    value = memoryDraft,
+                    onValueChange = { memoryDraft = it.take(MemoryStore.MAX_CHARS) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(240.dp),
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontSize = 13.sp,
+                        color = skin.text,
+                        lineHeight = 19.sp,
+                    ),
+                    placeholder = {
+                        Text("还没有记录任何内容", color = skin.faint, fontSize = 13.sp)
+                    },
+                )
+            },
+            confirmButton = {
+                Text(
+                    "保存",
+                    color = skin.accent,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            MemoryStore.write(ctx, memoryDraft)
+                            memoryLen = MemoryStore.read(ctx).length
+                            showMemoryEditor = false
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            },
+            dismissButton = {
+                Text(
+                    "取消",
+                    color = skin.sub,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showMemoryEditor = false }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            },
+        )
     }
 }
 
@@ -921,6 +1174,67 @@ private fun RequestSheet(skin: Skin, onDismiss: () -> Unit) {
                 "这是发给模型的真实 JSON。Key 已打码，图片 base64 已省略以免撑爆页面。",
                 color = skin.faint, fontSize = 10.sp, lineHeight = 14.sp,
             )
+        }
+    }
+}
+
+/**
+ * 可折叠的设置分组。
+ * 收起时标题右侧留一句摘要（当前值），不用展开也能知道现在是什么状态。
+ */
+@Composable
+private fun SettingGroup(
+    title: String,
+    summary: String,
+    skin: Skin,
+    defaultOpen: Boolean = false,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(defaultOpen)
+    }
+
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(skin.chipBg)
+                .border(0.8.dp, skin.chipBorder, RoundedCornerShape(14.dp))
+                .clickable { open = !open }
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = skin.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (summary.isNotBlank()) {
+                    Text(
+                        summary,
+                        color = skin.faint,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            androidx.compose.material3.Icon(
+                Icons.Filled.ArrowDropDown,
+                null,
+                tint = skin.faint,
+                modifier = Modifier
+                    .size(22.dp)
+                    .rotate(if (open) 180f else 0f),
+            )
+        }
+
+        androidx.compose.animation.AnimatedVisibility(visible = open) {
+            Column(Modifier.padding(top = 6.dp)) { content() }
         }
     }
 }

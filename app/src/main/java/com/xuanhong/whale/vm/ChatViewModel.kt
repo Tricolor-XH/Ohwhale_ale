@@ -17,6 +17,7 @@ import com.xuanhong.whale.data.Msg
 import com.xuanhong.whale.data.Presets
 import com.xuanhong.whale.data.SearchConfig
 import com.xuanhong.whale.data.Settings
+import com.xuanhong.whale.data.MemoryStore
 import com.xuanhong.whale.data.SettingsStore
 import com.xuanhong.whale.data.Source
 import com.xuanhong.whale.data.Usage
@@ -32,6 +33,54 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     val store = SettingsStore(app)
     private val historyStore = HistoryStore(app)
+    private val appCtx = app.applicationContext
+
+    /**
+     * 模型调 memory 工具时执行的实际动作。
+     * 放在这里是因为 ChatApi 拿不到 Context，而读写文件需要它。
+     */
+    private val applyMemory: suspend (String, String) -> String = { action, content ->
+        when (action) {
+            "read" -> MemoryStore.read(appCtx).ifBlank { "（记忆是空的）" }
+
+            "write" -> {
+                val willTruncate = content.trim().length > MemoryStore.MAX_CHARS
+                MemoryStore.write(appCtx, content).fold(
+                    onSuccess = {
+                        val len = MemoryStore.read(appCtx).length
+                        if (willTruncate) {
+                            // 不能让模型以为整段都写进去了
+                            "已覆盖记忆，但内容超过 ${MemoryStore.MAX_CHARS} 字，只保留了前 $len 字。"
+                        } else {
+                            "已覆盖记忆，现在共 $len 字。"
+                        }
+                    },
+                    onFailure = { "写入失败：${it.message}" },
+                )
+            }
+
+            "append" -> {
+                val before = MemoryStore.read(appCtx).length
+                MemoryStore.append(appCtx, content).fold(
+                    onSuccess = {
+                        val after = MemoryStore.read(appCtx).length
+                        when {
+                            after <= before ->
+                                "追加失败：记忆已满（${MemoryStore.MAX_CHARS} 字），这条没有写进去。" +
+                                    "请先用 write 精简整份再追加。"
+                            after >= MemoryStore.MAX_CHARS ->
+                                "已追加，但已到 ${MemoryStore.MAX_CHARS} 字上限，末尾被截断了。" +
+                                    "现在共 $after 字，建议精简。"
+                            else -> "已追加，现在共 $after 字。"
+                        }
+                    },
+                    onFailure = { "写入失败：${it.message}" },
+                )
+            }
+
+            else -> "未知动作：$action"
+        }
+    }
 
     /**
      * 整个会话，含所有分支。
@@ -272,6 +321,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 effort = s.reasonEffort,
                 reasonFormat = s.reasonFormat,
                 search = buildSearchConfig(s),
+                memoryOn = s.memoryOn,
+                memoryInject = s.memoryInject,
+                memoryText = if (s.memoryOn && s.memoryInject) MemoryStore.read(appCtx) else "",
+                // 工具调用总开关关掉时，记忆只读：内容照常注入，但不给写入口
+                memoryApply = if (s.memoryOn && s.toolCalls) applyMemory else null,
+                memoryRead = if (s.memoryOn && s.memoryInject) {
+                    { MemoryStore.read(appCtx) }
+                } else {
+                    null
+                },
             )
             val fbOfficial = s.fbProviderId == "deepseek" || s.fbBaseUrl.contains("api.deepseek.com")
             val fallback = if (s.fbReady) ChatRequestConfig(
@@ -292,6 +351,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         baseUrl = cfg.baseUrl,
                         fallbackKey = if (fbOfficial) s.fbApiKey else "",
                     )
+                },
+                memoryOn = s.memoryOn,
+                memoryInject = s.memoryInject,
+                memoryText = if (s.memoryOn && s.memoryInject) MemoryStore.read(appCtx) else "",
+                memoryApply = if (s.memoryOn && s.toolCalls) applyMemory else null,
+                memoryRead = if (s.memoryOn && s.memoryInject) {
+                    { MemoryStore.read(appCtx) }
+                } else {
+                    null
                 },
             ) else null
             val attempts = listOfNotNull(primary, fallback)
@@ -417,6 +485,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun buildSearchConfig(s: Settings): SearchConfig? {
         if (!s.searchOn || s.searchEngine == "off") return null
+        // 「允许模型调用工具」是总闸：关掉之后连服务端内置搜索也不该发出去
+        if (!s.toolCalls) return null
         val official = s.providerId == "deepseek" || s.baseUrl.contains("api.deepseek.com")
         val serverCapable = official && s.model.startsWith("deepseek-flash")
         if (serverCapable) {

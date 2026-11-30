@@ -122,12 +122,18 @@ fun ChatScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        if (settings.backgroundFx) {
-            AuroraBackground(
-                skin = skin,
-                active = messages.isNotEmpty(),
-                modifier = Modifier.fillMaxSize(),
-            )
+        when {
+            // 只在聊天页生效的自定义背景，交给这一层画；
+            // 全应用那种已经在 WhaleTheme 里铺好了
+            settings.background.hasImage && settings.background.scope == "chat" ->
+                AppBackground(settings.background, skin)
+
+            settings.background.mode == "aurora" && settings.backgroundFx ->
+                AuroraBackground(
+                    skin = skin,
+                    active = messages.isNotEmpty(),
+                    modifier = Modifier.fillMaxSize(),
+                )
         }
 
         Column(
@@ -167,6 +173,9 @@ fun ChatScreen(
                             skin = skin,
                             version = vm.versions[m.id],
                             isLastUser = m.id == lastUserId,
+                            font = settings.font,
+                            bubble = settings.bubble,
+                            reasoningStyle = settings.reasoningStyle,
                             onSwitchVersion = { vm.switchVersion(it) },
                             onRegenerate = { vm.regenerate(it) },
                             onContinue = { vm.continueReply(it) },
@@ -555,23 +564,63 @@ private fun Composer(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var showAttachMenu by remember { mutableStateOf(false) }
+    var showMediaPicker by remember { mutableStateOf(false) }
+    var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    fun loadAttach(uri: android.net.Uri) {
+        loadingAtt = true
+        scope.launch {
+            val res = AttachLoader.load(ctx, uri, settings.imageQuality)
+            loadingAtt = false
+            res.onSuccess { atts = atts + it }
+            res.onFailure {
+                android.widget.Toast.makeText(
+                    ctx,
+                    it.message ?: "读取失败",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri: android.net.Uri? ->
-        if (uri != null) {
-            loadingAtt = true
-            scope.launch {
-                val res = AttachLoader.load(ctx, uri, settings.imageQuality)
-                loadingAtt = false
-                res.onSuccess { atts = atts + it }
-                res.onFailure {
-                    android.widget.Toast.makeText(
-                        ctx,
-                        it.message ?: "读取失败",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
+        if (uri != null) loadAttach(uri)
+    }
+
+    val takePicture = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.TakePicture()
+    ) { ok ->
+        if (ok) cameraUri?.let { loadAttach(it) }
+    }
+
+    val mediaPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.isNotEmpty() && grants.values.all { it }) {
+            showMediaPicker = true
+        } else {
+            // 拒绝授权就退回系统文件选择器，附件功能不能因此断掉
+            picker.launch(arrayOf("image/*"))
+        }
+    }
+
+    fun launchCamera() {
+        showAttachMenu = false
+        runCatching {
+            val dir = java.io.File(ctx.cacheDir, "camera").apply { mkdirs() }
+            val f = java.io.File(dir, "shot_${System.currentTimeMillis()}.jpg")
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                ctx, "${ctx.packageName}.fileprovider", f
+            )
+            cameraUri = uri
+            takePicture.launch(uri)
+        }.onFailure {
+            android.widget.Toast.makeText(
+                ctx, "打不开相机", android.widget.Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -709,16 +758,7 @@ private fun Composer(
                                     atts = emptyList()
                                     onSend(t, a)
                                 } else Modifier.clickable {
-                                    picker.launch(
-                                        arrayOf(
-                                            "image/*",
-                                            "text/*",
-                                            "application/pdf",
-                                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                                            "application/msword",
-                                            "application/octet-stream",
-                                        )
-                                    )
+                                    showAttachMenu = true
                                 }
                             ),
                         contentAlignment = Alignment.Center,
@@ -769,6 +809,45 @@ private fun Composer(
                 showModelSheet = false
             },
             onDismiss = { showModelSheet = false },
+        )
+    }
+
+    if (showAttachMenu) {
+        AttachMenuSheet(
+            onDismiss = { showAttachMenu = false },
+            onCamera = { launchCamera() },
+            onImage = {
+                showAttachMenu = false
+                if (com.xuanhong.whale.data.MediaLibrary.hasPermission(ctx)) {
+                    showMediaPicker = true
+                } else {
+                    mediaPermLauncher.launch(
+                        com.xuanhong.whale.data.MediaLibrary.requiredPermissions()
+                    )
+                }
+            },
+            onFile = {
+                showAttachMenu = false
+                picker.launch(
+                    arrayOf(
+                        "text/*",
+                        "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/msword",
+                        "application/octet-stream",
+                    )
+                )
+            },
+        )
+    }
+
+    if (showMediaPicker) {
+        MediaPickerSheet(
+            onDismiss = { showMediaPicker = false },
+            onPick = { uri ->
+                showMediaPicker = false
+                loadAttach(uri)
+            },
         )
     }
 }

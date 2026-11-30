@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.xuanhong.whale.data.BackgroundStyle
 import com.xuanhong.whale.data.ThemeStyle
 
 /**
@@ -246,6 +247,7 @@ private fun Context.findActivity(): Activity? {
 fun WhaleTheme(
     style: ThemeStyle,
     dark: Boolean = false,
+    background: BackgroundStyle = BackgroundStyle.DEFAULT,
     content: @Composable () -> Unit,
 ) {
     val skin = skinOf(style, dark)
@@ -291,11 +293,29 @@ fun WhaleTheme(
             colorScheme = scheme,
             typography = Typography(),
         ) {
+            // 纯色模式直接换掉皮肤渐变，选了色就按色来，没选就还是皮肤底色
+            val solid = if (background.mode == "solid") {
+                parseHexColor(background.solidColor, skin.bgColor)
+            } else {
+                null
+            }
+
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(skin.bgBrush)
+                    .then(
+                        if (solid != null) {
+                            Modifier.background(solid)
+                        } else {
+                            Modifier.background(skin.bgBrush)
+                        }
+                    )
             ) {
+                // 全应用范围的背景铺在这里，压在内容下面。
+                // 只在聊天页生效的那种交给 ChatScreen 自己画。
+                if (background.hasImage && background.scope == "all") {
+                    AppBackground(background, skin)
+                }
                 content()
             }
         }
