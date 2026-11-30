@@ -316,7 +316,9 @@ object ChatApi {
                     // 流内错误帧：服务端生成到一半报错，随后关闭连接
                     val errObj = root["error"] as? JsonObject
                     if (errObj != null) {
-                        streamError = errObj["message"].strOrNull() ?: "服务端中断了生成"
+                        streamError = explainStreamError(
+                            errObj["message"].strOrNull() ?: "服务端中断了生成"
+                        )
                         return@read
                     }
 
@@ -654,10 +656,31 @@ object ChatApi {
         return p.contentOrNull
     }
 
+    /**
+     * 有些报错原文只有引擎作者看得懂，翻译成能动手的提示。
+     *
+     * peg-native 是 llama.cpp 的 chat parser：gpt-oss 这类模型用 Harmony 格式输出，
+     * 一旦通道头写坏或混进非法 UTF-8，整轮对话会被直接丢弃。触发概率最高的场景
+     * 就是请求里带了 tools —— 模型去构造工具调用，格式最容易崩。
+     */
+    private fun explainStreamError(raw: String): String {
+        val low = raw.lowercase()
+        return when {
+            low.contains("peg-native") || low.contains("harmony") ->
+                "本地推理引擎解析不了模型这次的输出，整轮被丢弃了。\n" +
+                    "这是 llama.cpp 的 Harmony 格式校验失败，常见于 gpt-oss 这类对格式要求严格的模型，" +
+                    "走工具调用分支时最容易触发。\n" +
+                    "先把设置里的联网搜索关掉再试；还不行就升级 LM Studio，新版本对畸形输出更宽容。\n\n" +
+                    "原文：" + raw
+            else -> raw
+        }
+    }
+
     private fun friendlyError(code: Int, body: String, cfg: ChatRequestConfig): String {
         val snippet = body.take(400).replace("\n", " ")
         val low = body.lowercase()
         return when {
+            low.contains("peg-native") || low.contains("harmony") -> explainStreamError(snippet)
             code == 400 && low.contains("prefix") ->
                 "该服务商不支持前缀续写（400）。直接发一条新消息接着问吧。\n$snippet"
             code == 400 && (low.contains("tool") || low.contains("function")) ->

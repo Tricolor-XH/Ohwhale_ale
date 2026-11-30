@@ -651,6 +651,46 @@ fun SettingsScreen(
                 }
             }
 
+            if (settings.searchEngine != "off") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("允许模型调用工具", color = skin.text, fontSize = 14.sp)
+                        Text(
+                            "关掉后请求里不带工具定义，模型不会尝试联网。" +
+                                "本地模型对输出格式要求严格时（比如 gpt-oss），关掉能避开解析报错。",
+                            color = skin.faint, fontSize = 11.sp, lineHeight = 16.sp,
+                        )
+                    }
+                    Switch(
+                        checked = settings.toolCalls,
+                        onCheckedChange = { v -> store.update { it.copy(toolCalls = v) } },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = skin.accent,
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = if (skin.dark) Color(0xFF3A3D45) else Color(0xFFD8DADF),
+                            uncheckedBorderColor = Color.Transparent,
+                        )
+                    )
+                }
+
+                val officialNow = settings.providerId == "deepseek" ||
+                    settings.baseUrl.contains("api.deepseek.com")
+                val hasKey = settings.searchKey.isNotBlank() || officialNow
+                if (!hasKey) {
+                    Text(
+                        "现在没有可用的搜索 Key，所以就算开着联网，也不会真的发出工具调用。",
+                        color = skin.faint, fontSize = 11.sp, lineHeight = 16.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+
             SectionTitle("备用通道", skin)
             Text(
                 "主通道返回 429/402（额度用尽、限流）时自动改用这里的配置重试，动的是你自己的 API，不会中断对话。",

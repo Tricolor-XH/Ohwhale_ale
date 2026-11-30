@@ -419,17 +419,27 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (!s.searchOn || s.searchEngine == "off") return null
         val official = s.providerId == "deepseek" || s.baseUrl.contains("api.deepseek.com")
         val serverCapable = official && s.model.startsWith("deepseek-flash")
-        return if (serverCapable) {
-            SearchConfig(mode = "server", engine = "deepseek", key = "", baseUrl = "")
-        } else {
-            SearchConfig(
-                mode = "function",
-                engine = s.searchEngine,
-                key = s.searchKey,
-                baseUrl = s.searchBaseUrl,
-                fallbackKey = if (official) s.apiKey else "",
-            )
+        if (serverCapable) {
+            return SearchConfig(mode = "server", engine = "deepseek", key = "", baseUrl = "")
         }
+
+        // 走本地 function calling 的前提是真有一个能用的搜索 Key。
+        // 没有 Key 还把 tools 声明发出去，模型会去调一个注定失败的工具，
+        // 顺带被带进工具调用分支——gpt-oss 这类严格遵循 Harmony 格式的模型
+        // 一旦输出畸形，llama.cpp 直接把整轮丢掉（报 peg-native 错）。
+        val usableKey = s.searchKey.ifBlank { if (official) s.apiKey else "" }
+        if (usableKey.isBlank()) return null
+
+        // 用户手动关掉工具调用时，同样只发纯文本请求
+        if (!s.toolCalls) return null
+
+        return SearchConfig(
+            mode = "function",
+            engine = s.searchEngine,
+            key = s.searchKey,
+            baseUrl = s.searchBaseUrl,
+            fallbackKey = if (official) s.apiKey else "",
+        )
     }
 
     fun clearAll() {
