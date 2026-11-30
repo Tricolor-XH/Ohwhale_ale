@@ -195,4 +195,24 @@ class ChatApiStreamTest {
             assertEquals("开头", e.partial)
         }
     }
+
+    @Test
+    fun `peg native error is translated into something actionable`() {
+        // LM Studio / llama.cpp 解析 gpt-oss 的 Harmony 输出失败时的原文
+        val body = buildString {
+            append("data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"thinking\"}}]}\n\n")
+            append(
+                "data: {\"error\":{\"code\":500,\"message\":\"The model produced output that does not " +
+                    "match the expected peg-native format\",\"type\":\"server_error\"}}\n\n"
+            )
+        }
+        FakeServer { respond(it, body) }.use { srv ->
+            val e = runCatching { ask(srv.port) }.exceptionOrNull() as ApiFailure
+            assertEquals(ApiErrorKind.STREAM, e.kind)
+            // 要给出能动手的建议，而不是让用户去猜 peg-native 是什么
+            assertTrue("缺少联网搜索的提示：${e.message}", e.message.contains("联网搜索"))
+            // 原文保留，方便贴给模型作者排查
+            assertTrue("原文被吃掉了", e.message.contains("peg-native"))
+        }
+    }
 }

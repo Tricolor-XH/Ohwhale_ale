@@ -28,6 +28,12 @@ data class Settings(
     val searchEngine: String = "deepseek",
     val searchKey: String = "",
     val searchBaseUrl: String = "",
+    /**
+     * 是否允许模型调用工具（联网搜索走 function calling 时才会用到）。
+     * 关掉后请求里不带 tools，模型只做纯文本生成。
+     * gpt-oss 这类严格遵循 Harmony 格式的本地模型，走工具分支容易输出畸形结构。
+     */
+    val toolCalls: Boolean = true,
     val systemPrompt: String = "",
     val temperature: Float = 1.0f,
     /** 图片发送质量：eco / standard / original */
@@ -104,6 +110,7 @@ class SettingsStore(ctx: Context) {
             searchEngine = sp.getString("searchEngine", def.searchEngine) ?: def.searchEngine,
             searchKey = sp.getString("searchKey", def.searchKey) ?: def.searchKey,
             searchBaseUrl = sp.getString("searchBaseUrl", def.searchBaseUrl) ?: def.searchBaseUrl,
+            toolCalls = sp.getBoolean("toolCalls", def.toolCalls),
             systemPrompt = sp.getString("systemPrompt", def.systemPrompt) ?: def.systemPrompt,
             temperature = sp.getFloat("temperature", def.temperature),
             imageQuality = sp.getString("imageQuality", def.imageQuality) ?: def.imageQuality,
@@ -137,6 +144,7 @@ class SettingsStore(ctx: Context) {
             .putString("searchEngine", next.searchEngine)
             .putString("searchKey", next.searchKey)
             .putString("searchBaseUrl", next.searchBaseUrl)
+            .putBoolean("toolCalls", next.toolCalls)
             .putString("systemPrompt", next.systemPrompt)
             .putFloat("temperature", next.temperature)
             .putString("imageQuality", next.imageQuality)
