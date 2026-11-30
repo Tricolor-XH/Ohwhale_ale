@@ -25,6 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +35,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xuanhong.whale.data.BubbleStyle
+import com.xuanhong.whale.data.FontPref
 import com.xuanhong.whale.data.Msg
 import com.xuanhong.whale.data.ThemeStyle
 import com.xuanhong.whale.data.VersionInfo
@@ -42,15 +47,21 @@ fun MessageItem(
     skin: Skin,
     version: VersionInfo?,
     isLastUser: Boolean,
+    font: FontPref = FontPref.DEFAULT,
+    bubble: BubbleStyle = BubbleStyle.DEFAULT,
+    reasoningStyle: String = "solid",
     onSwitchVersion: (String) -> Unit,
     onRegenerate: (String) -> Unit,
     onContinue: (String) -> Unit,
     onEdit: (Msg) -> Unit,
 ) {
     if (msg.role == "user") {
-        UserMessage(msg, skin, version, isLastUser, onSwitchVersion, onEdit)
+        UserMessage(msg, skin, version, isLastUser, font, bubble, onSwitchVersion, onEdit)
     } else {
-        AssistantMessage(msg, skin, version, onSwitchVersion, onRegenerate, onContinue)
+        AssistantMessage(
+            msg, skin, version, font, bubble, reasoningStyle,
+            onSwitchVersion, onRegenerate, onContinue,
+        )
     }
 }
 
@@ -60,36 +71,40 @@ private fun UserMessage(
     skin: Skin,
     version: VersionInfo?,
     isLastUser: Boolean,
+    font: FontPref,
+    bubble: BubbleStyle,
     onSwitchVersion: (String) -> Unit,
     onEdit: (Msg) -> Unit,
 ) {
+    val family = rememberMessageFont(font)
+    val size = messageFontSize(font)
     Column(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.End,
     ) {
-        Box(
-            Modifier
-                .widthIn(max = 300.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = skin.bubbleRadius,
-                        topEnd = skin.bubbleRadius,
-                        bottomEnd = if (skin.style == ThemeStyle.GEMINI) skin.bubbleRadius else 6.dp,
-                        bottomStart = skin.bubbleRadius,
-                    )
-                )
-                .background(skin.userBubble)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+        BubbleSurface(
+            style = bubble,
+            skin = skin,
+            shape = RoundedCornerShape(
+                topStart = skin.bubbleRadius,
+                topEnd = skin.bubbleRadius,
+                bottomEnd = if (skin.style == ThemeStyle.GEMINI) skin.bubbleRadius else 6.dp,
+                bottomStart = skin.bubbleRadius,
+            ),
+            modifier = Modifier.widthIn(max = 300.dp),
         ) {
-            SelectionContainer {
-                Text(
-                    msg.content,
-                    color = skin.userText,
-                    fontSize = 15.sp,
-                    lineHeight = 23.sp,
-                )
+            Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                SelectionContainer {
+                    Text(
+                        msg.content,
+                        color = skin.userText,
+                        fontSize = size.sp,
+                        lineHeight = (size * 1.5f).sp,
+                        fontFamily = family,
+                    )
+                }
             }
         }
 
@@ -112,6 +127,9 @@ private fun AssistantMessage(
     msg: Msg,
     skin: Skin,
     version: VersionInfo?,
+    font: FontPref,
+    bubble: BubbleStyle,
+    reasoningStyle: String,
     onSwitchVersion: (String) -> Unit,
     onRegenerate: (String) -> Unit,
     onContinue: (String) -> Unit,
@@ -120,6 +138,8 @@ private fun AssistantMessage(
     val clip = LocalClipboardManager.current
     var reasoningOpen by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    val family = rememberMessageFont(font)
+    val size = messageFontSize(font)
 
     Column(
         Modifier
@@ -152,12 +172,46 @@ private fun AssistantMessage(
 
         // 深度思考折叠区
         if (msg.reasoning.isNotBlank()) {
+            val glass = reasoningStyle == "glass"
+            val translucent = reasoningStyle == "translucent"
+            val base = when {
+                glass -> skin.chipBg.copy(alpha = 0.42f)
+                translucent -> skin.chipBg.copy(alpha = 0.55f)
+                else -> skin.chipBg.copy(alpha = if (skin.style == ThemeStyle.GEMINI) 0.7f else 1f)
+            }
+
             Column(
                 Modifier
                     .padding(bottom = 8.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(skin.chipBg.copy(alpha = if (skin.style == ThemeStyle.GEMINI) 0.7f else 1f))
+                    .background(base)
+                    .then(
+                        if (glass) {
+                            // Compose 没有 backdrop blur，这里用「低透明度 + 细描边 + 顶部高光」
+                            // 仿出玻璃的观感，比真模糊稳，也不会挑系统版本
+                            Modifier
+                                .border(
+                                    0.8.dp,
+                                    Color.White.copy(alpha = if (skin.dark) 0.16f else 0.55f),
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .drawBehind {
+                                    drawRect(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.White.copy(
+                                                    alpha = if (skin.dark) 0.09f else 0.32f
+                                                ),
+                                                Color.Transparent,
+                                            )
+                                        )
+                                    )
+                                }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clickable { reasoningOpen = !reasoningOpen }
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
@@ -186,14 +240,35 @@ private fun AssistantMessage(
         }
 
         if (msg.content.isNotBlank()) {
-            MarkdownText(
-                text = msg.content,
-                body = if (msg.error) skin.danger else skin.text,
-                accent = if (msg.error) skin.danger else skin.accent,
-                codeBg = skin.codeBg,
-                codeFg = skin.text,
-                fontSize = 15,
-            )
+            val body: @Composable () -> Unit = {
+                MarkdownText(
+                    text = msg.content,
+                    body = if (msg.error) skin.danger else skin.text,
+                    accent = if (msg.error) skin.danger else skin.accent,
+                    codeBg = skin.codeBg,
+                    codeFg = skin.text,
+                    fontSize = size,
+                    bodyFont = family,
+                )
+            }
+
+            if (bubble.assistantOn) {
+                BubbleSurface(
+                    style = bubble.copy(
+                        image = bubble.assistantImage,
+                        scale = bubble.assistantScale,
+                        dim = bubble.assistantDim,
+                    ),
+                    skin = skin,
+                    shape = RoundedCornerShape(18.dp),
+                    fallback = skin.chipBg,
+                    modifier = Modifier.widthIn(max = 340.dp),
+                ) {
+                    Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) { body() }
+                }
+            } else {
+                body()
+            }
         }
 
         if (msg.streaming && msg.content.isBlank() && msg.reasoning.isBlank()) {

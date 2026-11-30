@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 拍照产生的临时文件，走缓存目录，系统清理时自动回收 -->
+    <cache-path name="camera" path="camera/" />
+</paths>

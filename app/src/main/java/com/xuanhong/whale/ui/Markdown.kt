@@ -200,6 +200,7 @@ fun MarkdownText(
     codeBg: Color,
     codeFg: Color = body,
     fontSize: Int = 15,
+    bodyFont: FontFamily = FontFamily.Default,
 ) {
     val blocks = remember(text) { splitBlocks(text) }
     // 包一层才能长按选中、走系统复制菜单
@@ -212,6 +213,7 @@ fun MarkdownText(
                     fontSize = fontSize.sp,
                     lineHeight = (fontSize * 1.62).sp,
                     color = body,
+                    fontFamily = bodyFont,
                 )
 
                 is Block.Head -> Text(
@@ -219,6 +221,7 @@ fun MarkdownText(
                     fontSize = when (b.level) { 1 -> 21.sp; 2 -> 18.sp; else -> 16.sp },
                     fontWeight = FontWeight.SemiBold,
                     color = body,
+                    fontFamily = bodyFont,
                     lineHeight = when (b.level) { 1 -> 30.sp; 2 -> 27.sp; else -> 25.sp },
                 )
 
@@ -231,6 +234,7 @@ fun MarkdownText(
                                 fontSize = fontSize.sp,
                                 lineHeight = (fontSize * 1.6).sp,
                                 color = body,
+                                fontFamily = bodyFont,
                             )
                         }
                     }
@@ -245,6 +249,7 @@ fun MarkdownText(
                                 fontSize = fontSize.sp,
                                 lineHeight = (fontSize * 1.6).sp,
                                 color = body,
+                                fontFamily = bodyFont,
                             )
                         }
                     }
@@ -267,6 +272,7 @@ fun MarkdownText(
                             fontSize = (fontSize - 1).sp,
                             lineHeight = ((fontSize - 1) * 1.6).sp,
                             color = body.copy(alpha = 0.82f),
+                            fontFamily = bodyFont,
                         )
                     }
                 }

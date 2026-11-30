@@ -58,6 +58,7 @@ import com.xuanhong.whale.data.ThemeStyle
 import com.xuanhong.whale.ui.ChatScreen
 import com.xuanhong.whale.ui.CircleIconButton
 import com.xuanhong.whale.ui.LocalSkin
+import com.xuanhong.whale.ui.PersonalizeScreen
 import com.xuanhong.whale.ui.SettingsScreen
 import com.xuanhong.whale.ui.Skin
 import com.xuanhong.whale.ui.SparkleIcon
@@ -82,7 +83,7 @@ class MainActivity : ComponentActivity() {
                 "light" -> false
                 else -> systemDark
             }
-            WhaleTheme(style = settings.theme, dark = dark) {
+            WhaleTheme(style = settings.theme, dark = dark, background = settings.background) {
                 WhaleRoot(vm)
             }
         }
@@ -95,6 +96,7 @@ private fun WhaleRoot(vm: ChatViewModel) {
     val skin = LocalSkin.current
     val ctx = LocalContext.current
     var showSettings by remember { mutableStateOf(false) }
+    var showPersonalize by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -102,6 +104,17 @@ private fun WhaleRoot(vm: ChatViewModel) {
         vm.toast?.let {
             Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show()
             vm.toast = null
+        }
+    }
+
+    // 返回键逐层退：个性化 → 设置 → 抽屉，都没有才交给系统退出
+    androidx.activity.compose.BackHandler(
+        enabled = showPersonalize || showSettings || drawerState.isOpen
+    ) {
+        when {
+            showPersonalize -> showPersonalize = false
+            showSettings -> showSettings = false
+            drawerState.isOpen -> scope.launch { drawerState.close() }
         }
     }
 
@@ -120,16 +133,24 @@ private fun WhaleRoot(vm: ChatViewModel) {
             )
         },
     ) {
-        if (showSettings) {
-            SettingsScreen(
+        when {
+            showPersonalize -> PersonalizeScreen(
+                settings = settings,
+                store = vm.store,
+                skin = skin,
+                onBack = { showPersonalize = false },
+            )
+
+            showSettings -> SettingsScreen(
                 settings = settings,
                 store = vm.store,
                 vm = vm,
                 onBack = { showSettings = false },
                 onClearHistory = { vm.clearAll() },
+                onPersonalize = { showPersonalize = true },
             )
-        } else {
-            ChatScreen(
+
+            else -> ChatScreen(
                 vm = vm,
                 settings = settings,
                 onOpenDrawer = { scope.launch { drawerState.open() } },

@@ -15,6 +15,14 @@ data class Settings(
     val darkMode: String = "auto",
     /** 背景极光动效 */
     val backgroundFx: Boolean = true,
+    /** 界面背景：极光 / 纯色 / 自定义素材 */
+    val background: BackgroundStyle = BackgroundStyle(),
+    /** 消息正文字体 */
+    val font: FontPref = FontPref(),
+    /** 用户气泡的贴图 */
+    val bubble: BubbleStyle = BubbleStyle(),
+    /** 深度思考栏的质感：solid / translucent / glass */
+    val reasoningStyle: String = "solid",
     val providerId: String = "deepseek",
     val baseUrl: String = "https://api.deepseek.com",
     val apiKey: String = "",
@@ -34,6 +42,10 @@ data class Settings(
      * gpt-oss 这类严格遵循 Harmony 格式的本地模型，走工具分支容易输出畸形结构。
      */
     val toolCalls: Boolean = true,
+    /** 长期记忆：模型可读写本地一个文本文件，内容每轮注入 system prompt */
+    val memoryOn: Boolean = false,
+    /** 是否把记忆内容带进每轮对话。关掉只是不注入，文件还在，模型仍可用工具去读 */
+    val memoryInject: Boolean = true,
     val systemPrompt: String = "",
     val temperature: Float = 1.0f,
     /** 图片发送质量：eco / standard / original */
@@ -99,6 +111,16 @@ class SettingsStore(ctx: Context) {
             theme = runCatching { ThemeStyle.valueOf(themeName) }.getOrDefault(def.theme),
             darkMode = sp.getString("darkMode", def.darkMode) ?: def.darkMode,
             backgroundFx = sp.getBoolean("backgroundFx", def.backgroundFx),
+            background = runCatching {
+                Json.decodeFromString<BackgroundStyle>(sp.getString("background", "{}") ?: "{}")
+            }.getOrDefault(def.background),
+            font = runCatching {
+                Json.decodeFromString<FontPref>(sp.getString("font", "{}") ?: "{}")
+            }.getOrDefault(def.font),
+            bubble = runCatching {
+                Json.decodeFromString<BubbleStyle>(sp.getString("bubble", "{}") ?: "{}")
+            }.getOrDefault(def.bubble),
+            reasoningStyle = sp.getString("reasoningStyle", def.reasoningStyle) ?: def.reasoningStyle,
             providerId = sp.getString("providerId", def.providerId) ?: def.providerId,
             baseUrl = sp.getString("baseUrl", def.baseUrl) ?: def.baseUrl,
             apiKey = sp.getString("apiKey", def.apiKey) ?: def.apiKey,
@@ -111,6 +133,8 @@ class SettingsStore(ctx: Context) {
             searchKey = sp.getString("searchKey", def.searchKey) ?: def.searchKey,
             searchBaseUrl = sp.getString("searchBaseUrl", def.searchBaseUrl) ?: def.searchBaseUrl,
             toolCalls = sp.getBoolean("toolCalls", def.toolCalls),
+            memoryOn = sp.getBoolean("memoryOn", def.memoryOn),
+            memoryInject = sp.getBoolean("memoryInject", def.memoryInject),
             systemPrompt = sp.getString("systemPrompt", def.systemPrompt) ?: def.systemPrompt,
             temperature = sp.getFloat("temperature", def.temperature),
             imageQuality = sp.getString("imageQuality", def.imageQuality) ?: def.imageQuality,
@@ -133,6 +157,10 @@ class SettingsStore(ctx: Context) {
             .putString("theme", next.theme.name)
             .putString("darkMode", next.darkMode)
             .putBoolean("backgroundFx", next.backgroundFx)
+            .putString("background", Json.encodeToString(next.background))
+            .putString("font", Json.encodeToString(next.font))
+            .putString("bubble", Json.encodeToString(next.bubble))
+            .putString("reasoningStyle", next.reasoningStyle)
             .putString("providerId", next.providerId)
             .putString("baseUrl", next.baseUrl)
             .putString("apiKey", next.apiKey)
@@ -145,6 +173,8 @@ class SettingsStore(ctx: Context) {
             .putString("searchKey", next.searchKey)
             .putString("searchBaseUrl", next.searchBaseUrl)
             .putBoolean("toolCalls", next.toolCalls)
+            .putBoolean("memoryOn", next.memoryOn)
+            .putBoolean("memoryInject", next.memoryInject)
             .putString("systemPrompt", next.systemPrompt)
             .putFloat("temperature", next.temperature)
             .putString("imageQuality", next.imageQuality)
