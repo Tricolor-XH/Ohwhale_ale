@@ -693,6 +693,19 @@ private fun Composer(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // 附件入口常驻在左边，跟发送按钮分开 ——
+                // 之前两者共用一个位置，一有文字就变发送，图片根本加不进来
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable { showAttachMenu = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PlusIcon(skin.sub, 17.dp)
+                }
+                Spacer(Modifier.width(2.dp))
+
                 MiniToggle(
                     active = settings.thinking,
                     skin = skin,
@@ -757,20 +770,11 @@ private fun Composer(
                                     text = ""
                                     atts = emptyList()
                                     onSend(t, a)
-                                } else Modifier.clickable {
-                                    showAttachMenu = true
-                                }
+                                } else Modifier
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (canSend) {
-                            ArrowUpIcon(Color.White, 17.dp)
-                        } else {
-                            androidx.compose.material3.Icon(
-                                Icons.Filled.Add, null,
-                                tint = skin.faint, modifier = Modifier.size(19.dp)
-                            )
-                        }
+                        ArrowUpIcon(if (canSend) Color.White else skin.faint, 17.dp)
                     }
                 }
             }
@@ -983,8 +987,8 @@ private fun AttChip(a: Att, skin: Skin, onRemove: () -> Unit) {
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = null,
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(7.dp)),
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(10.dp)),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             )
         } else {
@@ -1014,12 +1018,26 @@ private fun AttChip(a: Att, skin: Skin, onRemove: () -> Unit) {
     }
 }
 
-private fun decodeDataUrl(url: String): android.graphics.Bitmap? = runCatching {
-    val b64 = url.substringAfter("base64,", "")
-    if (b64.isBlank()) return null
-    val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-}.getOrNull()
+@Composable
+private fun PlusIcon(tint: Color, size: androidx.compose.ui.unit.Dp) {
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val u = this.size.minDimension / 24f
+        val w = 2.1f * u
+        val cap = androidx.compose.ui.graphics.StrokeCap.Round
+        drawLine(
+            tint,
+            start = androidx.compose.ui.geometry.Offset(12f * u, 5.5f * u),
+            end = androidx.compose.ui.geometry.Offset(12f * u, 18.5f * u),
+            strokeWidth = w, cap = cap,
+        )
+        drawLine(
+            tint,
+            start = androidx.compose.ui.geometry.Offset(5.5f * u, 12f * u),
+            end = androidx.compose.ui.geometry.Offset(18.5f * u, 12f * u),
+            strokeWidth = w, cap = cap,
+        )
+    }
+}
 
 @Composable
 private fun ArrowUpIcon(tint: Color, size: androidx.compose.ui.unit.Dp) {

@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -96,14 +100,19 @@ private fun UserMessage(
             modifier = Modifier.widthIn(max = 300.dp),
         ) {
             Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                SelectionContainer {
-                    Text(
-                        msg.content,
-                        color = skin.userText,
-                        fontSize = size.sp,
-                        lineHeight = (size * 1.5f).sp,
-                        fontFamily = family,
-                    )
+                Column(horizontalAlignment = Alignment.End) {
+                    UserAttachments(msg, skin)
+                    if (msg.content.isNotBlank()) {
+                        SelectionContainer {
+                            Text(
+                                msg.content,
+                                color = skin.userText,
+                                fontSize = size.sp,
+                                lineHeight = (size * 1.5f).sp,
+                                fontFamily = family,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -119,6 +128,76 @@ private fun UserMessage(
                 if (isLastUser) MiniAction("编辑", skin) { onEdit(msg) }
             }
         }
+    }
+}
+
+/**
+ * 已发送消息里的附件。
+ * 之前这里什么都没画 —— 图片存进了消息，气泡里却只有文字，看着像没发出去。
+ */
+@Composable
+private fun UserAttachments(msg: Msg, skin: Skin) {
+    val images = msg.atts.filter { it.kind == "image" && it.dataUrl.isNotBlank() }
+    val docs = msg.atts.filter { it.kind == "text" }
+    if (images.isEmpty() && docs.isEmpty()) return
+
+    var viewerIndex by remember { mutableStateOf<Int?>(null) }
+
+    Column(horizontalAlignment = Alignment.End) {
+        if (images.isNotEmpty()) {
+            // 尺寸按张数收：一张能大就大，三张得挤进气泡的 300dp
+            val cell = when (images.size) {
+                1 -> 180.dp
+                2 -> 140.dp
+                else -> 92.dp
+            }
+            // 采样按 3 倍屏算，显示多少就给多少像素，别在小图上浪费解码
+            val samplePx = (cell.value * 3f).toInt()
+
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                images.take(3).forEachIndexed { idx, a ->
+                    val bmp = remember(a.dataUrl, samplePx) {
+                        decodeDataUrl(a.dataUrl, samplePx)
+                    }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = a.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(cell)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { viewerIndex = idx },
+                        )
+                    }
+                }
+            }
+        }
+
+        docs.forEach { d ->
+            Text(
+                "📄 ${d.name}",
+                color = skin.userText.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+
+        val gap = when {
+            images.isNotEmpty() && (msg.content.isNotBlank() || docs.isNotEmpty()) -> 8.dp
+            docs.isNotEmpty() && msg.content.isNotBlank() -> 6.dp
+            else -> 0.dp
+        }
+        if (gap > 0.dp) Spacer(Modifier.height(gap))
+    }
+
+    viewerIndex?.let { start ->
+        ImageViewerDialog(
+            urls = images.map { it.dataUrl },
+            startIndex = start,
+            onDismiss = { viewerIndex = null },
+        )
     }
 }
 
